@@ -1,0 +1,51 @@
+name: Build SilentVanhard APK
+
+on:
+  push:
+    paths:
+      - 'siled-vanhard-fusao.zip'
+      - '.github/workflows/build-siled-vanhard.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract Android project
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y unzip
+          mkdir -p app-src
+          unzip -q siled-vanhard-fusao.zip -d app-src
+          echo "Project files:"
+          find app-src -maxdepth 3 \( -name 'settings.gradle*' -o -name 'build.gradle*' -o -name 'gradlew' \) -print
+          test -n "$(find app-src -name gradlew -type f -print -quit)" || { echo "Gradle wrapper not found in ZIP"; exit 1; }
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Build debug APK
+        run: |
+          cd "$(dirname "$(find "$GITHUB_WORKSPACE/app-src" -name gradlew -type f -print -quit)")"
+          chmod +x ./gradlew
+          ./gradlew --no-daemon assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SilentVanhard-debug-apk
+          path: app-src/**/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
