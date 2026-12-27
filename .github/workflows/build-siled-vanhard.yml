@@ -15,35 +15,68 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: 1 - Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract Android project
+      - name: 2 - Validate and extract ZIP
+        shell: bash
         run: |
-          sudo apt-get update
-          sudo apt-get install -y unzip
-          mkdir -p app-src
-          unzip -q siled-vanhard-fusao.zip -d app-src
-          echo "Project files:"
-          find app-src -maxdepth 3 \\( -name 'settings.gradle*' -o -name 'build.gradle*' -o -name 'gradlew' \\) -print
-          test -n "$(find app-src -name gradlew -type f -print -quit)" || { echo "Gradle wrapper not found in ZIP"; exit 1; }
+          set -Eeuo pipefail
+          test -f siled-vanhard-fusao.zip || { echo "::error::ZIP não encontrado na raiz do repositório."; exit 1; }
+          unzip -t siled-vanhard-fusao.zip
+          mkdir -p "$GITHUB_WORKSPACE/app-src"
+          unzip -q siled-vanhard-fusao.zip -d "$GITHUB_WORKSPACE/app-src"
+          echo "Arquivos Gradle encontrados:"
+          find "$GITHUB_WORKSPACE/app-src" -type f -name 'gradlew' -print
+          find "$GITHUB_WORKSPACE/app-src" -type f -name 'settings.gradle' -print
+          find "$GITHUB_WORKSPACE/app-src" -type f -name 'settings.gradle.kts' -print
+          WRAPPER="$(find "$GITHUB_WORKSPACE/app-src" -type f -name 'gradlew' -print -quit)"
+          if [ -z "$WRAPPER" ]; then
+            echo "::error::O ZIP não contém gradlew. Não vou inventar uma versão do Gradle; precisamos identificar a estrutura do projeto."
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$WRAPPER")"
+          echo "Projeto Android localizado em: $PROJECT_DIR"
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+        id: extract
 
-      - name: Set up Java
+      - name: 3 - Set up Java
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: 4 - Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Build debug APK
+      - name: 5 - Validate Gradle wrapper
+        shell: bash
         run: |
-          cd "$(dirname "$(find "$GITHUB_WORKSPACE/app-src" -name gradlew -type f -print -quit)")"
+          set -Eeuo pipefail
+          cd "${{ steps.extract.outputs.project_dir }}"
           chmod +x ./gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon --version
 
-      - name: Upload APK
+      - name: 6 - Compile debug APK
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "${{ steps.extract.outputs.project_dir }}"
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: 7 - Verify APK output
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          find "$GITHUB_WORKSPACE/app-src" -type f -name '*.apk' -print
+          APK="$(find "$GITHUB_WORKSPACE/app-src" -type f -path '*/build/outputs/apk/*' -name '*.apk' -print -quit)"
+          if [ -z "$APK" ]; then
+            echo "::error::A compilação terminou sem gerar APK no diretório esperado."
+            exit 1
+          fi
+          echo "APK gerado: $APK"
+
+      - name: 8 - Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: SilentVanhard-debug-apk
