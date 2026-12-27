@@ -5,6 +5,7 @@ on:
     paths:
       - 'siled-vanhard-fusao.zip'
       - '.github/workflows/build-siled-vanhard.yml'
+      - '.build-trigger
   workflow_dispatch:
 
 permissions:
