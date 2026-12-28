@@ -72,14 +72,26 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon --version
 
-      - name: 6 - Compile debug APK
+      - name: 6 - Diagnose missing PhoneOutcome type
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          cd "${{ steps.extract.outputs.project_dir }}"
+          echo "=== ActionFact.kt ==="
+          sed -n '1,190p' app/src/main/java/com/phoneuse/agent/ActionFact.kt || true
+          echo "=== PhoneOutcome declarations and references ==="
+          grep -RInE 'PhoneOutcome|data class .*Outcome|sealed (class|interface) .*Outcome' app/src/main app/src/test 2>/dev/null || true
+          echo "=== Kotlin source inventory ==="
+          find app/src -type f -name '*.kt' -print | sort
+
+      - name: 7 - Compile debug APK
         shell: bash
         run: |
           set -Eeuo pipefail
           cd "${{ steps.extract.outputs.project_dir }}"
           ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: 7 - Verify APK output
+      - name: 8 - Verify APK output
         shell: bash
         run: |
           set -Eeuo pipefail
@@ -91,7 +103,7 @@ jobs:
           fi
           echo "APK gerado: $APK"
 
-      - name: 8 - Upload APK artifact
+      - name: 9 - Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: SilentVanhard-debug-apk
