@@ -79,8 +79,12 @@ jobs:
           cd "${{ steps.extract.outputs.project_dir }}"
           echo "=== ActionFact.kt ==="
           sed -n '1,190p' app/src/main/java/com/phoneuse/agent/ActionFact.kt || true
-          echo "=== PhoneOutcome declarations and references ==="
-          grep -RInE 'PhoneOutcome|data class .*Outcome|sealed (class|interface) .*Outcome' app/src/main app/src/test 2>/dev/null || true
+          echo "=== PhoneReply.kt ==="
+          sed -n '1,240p' app/src/main/java/com/phoneuse/phone/PhoneReply.kt || true
+          echo "=== AndroidPhone.kt ==="
+          sed -n '1,280p' app/src/main/java/com/phoneuse/phone/AndroidPhone.kt || true
+          echo "=== outcome and volume references across project ==="
+          grep -RInE 'PhoneOutcome|volumePercent|volumeMatched|unverified|mediaReadback' app/src/main app/src/test 2>/dev/null || true
           echo "=== Kotlin source inventory ==="
           find app/src -type f -name '*.kt' -print | sort
 
