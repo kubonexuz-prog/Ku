@@ -46,8 +46,10 @@ jobs:
           test -f app-src/app/src/main/java/com/phoneuse/agent/ActionFact.kt
           test -f app-src/app/src/main/java/com/phoneuse/phone/PhoneReply.kt
           test -f app-src/gradlew
-          sed -i 's/compileSdk = 37/compileSdk = 37/' app-src/app/build.gradle.kts
-          grep -n 'compileSdk' app-src/app/build.gradle.kts
+          sed -i 's/compileSdk = 37/compileSdk = 36/' app-src/app/build.gradle.kts
+          sed -i 's/composeBom = "2026.09.00"/composeBom = "2026.03.00"/' app-src/gradle/libs.versions.toml
+          sed -i 's/okhttp = "5.5.1"/okhttp = "4.12.0"/' app-src/gradle/libs.versions.toml
+          grep -nE 'compileSdk|composeBom|okhttp =' app-src/app/build.gradle.kts app-src/gradle/libs.versions.toml
           echo "Build source pinned to upstream commit bb9cf2f4e388c9a3808a2d84b67415e3cc1684ec; compile SDK set to installed API 36."
           echo "The uploaded ZIP is retained and validated; its mixed-version app sources are not used as the compiler input."
 
@@ -66,7 +68,7 @@ jobs:
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --channel=3 --install "platform-tools" "platforms;android-37" "build-tools;37.0.0"
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
           "$ANDROID_HOME/platform-tools/adb" version
 
       - name: 6 - Validate Gradle wrapper
@@ -91,7 +93,7 @@ jobs:
           APK="$(find "$GITHUB_WORKSPACE/app-src/app/build/outputs/apk/debug" -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/37.0.0/aapt" dump badging "$APK" | head -n 8
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | head -n 8
           sha256sum "$APK"
           echo "Verified APK: $APK"
 
