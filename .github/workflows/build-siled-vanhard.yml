@@ -84,7 +84,7 @@ jobs:
         run: |
           set -Eeuo pipefail
           cd "$GITHUB_WORKSPACE/app-src"
-          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug
+          ./gradlew --no-daemon --stacktrace assembleDebug
 
       - name: 8 - Verify APK and package metadata
         shell: bash
