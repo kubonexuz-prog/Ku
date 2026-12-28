@@ -48,22 +48,20 @@ jobs:
           test -f app-src/gradlew
           python3 - <<'PY'
           from pathlib import Path
-          fixes = {
-              "app/src/main/java/com/phoneuse/skydive/SkydiveSignaling.kt": [
-                  (".parseToJsonElement(response.body.string())", ".parseToJsonElement(response.body?.string() ?: \"{}\")")
-              ],
-              "app/src/main/java/com/phoneuse/skydive/auth/ChatGptLogin.kt": [
-                  ("val text = response.body.string()", "val text = response.body?.string().orEmpty()")
-              ],
-          }
-          for name, replacements in fixes.items():
-              path = Path(name)
+          root = Path("app-src")
+          fixes = [
+              ("SkydiveSignaling.kt", ".parseToJsonElement(response.body.string())", ".parseToJsonElement(response.body?.string() ?: \"{}\")"),
+              ("ChatGptLogin.kt", "val text = response.body.string()", "val text = response.body?.string().orEmpty()"),
+          ]
+          for filename, old, new in fixes:
+              matches = list(root.rglob(filename))
+              if len(matches) != 1:
+                  raise SystemExit(f"Expected exactly one {filename}, found {len(matches)}")
+              path = matches[0]
               source = path.read_text()
-              for old, new in replacements:
-                  if old not in source:
-                      raise SystemExit(f"Expected source expression not found: {name}: {old}")
-                  source = source.replace(old, new)
-              path.write_text(source)
+              if old not in source:
+                  raise SystemExit(f"Expected expression not found in {path}: {old}")
+              path.write_text(source.replace(old, new))
           PY
           sed -i 's/compileSdk = 37/compileSdk = 36/' app-src/app/build.gradle.kts
           sed -i 's/composeBom = "2026.09.00"/composeBom = "2026.03.00"/' app-src/gradle/libs.versions.toml
