@@ -19,9 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
+      BUCETAMIJADA_READ_TOKEN: ${{ secrets.BUCETAMIJADA_READ_TOKEN }}
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
-      ZIP_URL: https://raw.githubusercontent.com/kubonexuz-prog/Bucetamijada/main/Siled-Vanhard-1.0.0-siled-revisao-6.1.zip
+      ZIP_URL: https://api.github.com/repos/kubonexuz-prog/Bucetamijada/contents/Siled-Vanhard-1.0.0-siled-revisao-6.1.zip?ref=main
     steps:
       - name: 1 - Checkout build workflow
         uses: actions/checkout@v4
@@ -30,7 +31,14 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 30 "$ZIP_URL" -o "$RUNNER_TEMP/siled-vanhard.zip"
+          if [[ -z "${BUCETAMIJADA_READ_TOKEN:-}" ]]; then
+            echo "::error::Missing repository read token. Add BUCETAMIJADA_READ_TOKEN in Ku > Settings > Secrets and variables > Actions."
+            exit 1
+          fi
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 30 \
+            -H "Authorization: Bearer $BUCETAMIJADA_READ_TOKEN" \
+            -H "Accept: application/vnd.github.raw" \
+            "$ZIP_URL" -o "$RUNNER_TEMP/siled-vanhard.zip"
           test -s "$RUNNER_TEMP/siled-vanhard.zip"
           unzip -t "$RUNNER_TEMP/siled-vanhard.zip"
           mkdir -p "$GITHUB_WORKSPACE/source"
