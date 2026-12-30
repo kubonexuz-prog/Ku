@@ -70,6 +70,7 @@ jobs:
           PY
           )"
           echo "Detected compileSdk: $COMPILE_SDK"
+          echo "COMPILE_SDK=$COMPILE_SDK" >> "$GITHUB_ENV"
           "$SDKMANAGER" --install "platform-tools" "platforms;android-$COMPILE_SDK" "build-tools;$COMPILE_SDK.0.0"
           "$ANDROID_HOME/platform-tools/adb" version
           test -d "$ANDROID_HOME/platforms/android-$COMPILE_SDK"
@@ -100,7 +101,7 @@ jobs:
           test -n "$APK"
           test -s "$APK"
           unzip -t "$APK"
-          "$ANDROID_HOME/build-tools/$(grep -oE 'compileSdk(Version)?[[:space:]]*(=[[:space:]]*)?["'"']?[0-9]+' "$PROJECT_DIR/app/build.gradle.kts" | grep -oE '[0-9]+' | head -n1 || echo 36).0.0/aapt" dump badging "$APK" | head -n 12
+          "$ANDROID_HOME/build-tools/$COMPILE_SDK.0.0/aapt" dump badging "$APK" | head -n 12
           sha256sum "$APK"
           echo "Verified APK: $APK"
           echo "Source ZIP SHA-256: $SOURCE_ZIP_SHA256"
