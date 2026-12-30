@@ -3,7 +3,6 @@ name: Build SilentVanhard APK
 on:
   push:
     paths:
-      - 'siled-vanhard-fusao.zip'
       - '.github/workflows/build-siled-vanhard.yml'
       - '.build-trigger'
   workflow_dispatch:
@@ -11,113 +10,105 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: silentvanhard-apk-build
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+      ZIP_URL: https://raw.githubusercontent.com/kubonexuz-prog/Bucetamijada/main/Siled-Vanhard-1.0.0-siled-revisao-6.1.zip
     steps:
-      - name: 1 - Checkout repository
+      - name: 1 - Checkout build workflow
         uses: actions/checkout@v4
 
-      - name: 2 - Validate supplied ZIP
+      - name: 2 - Download and validate the exact Siled revision 6.1 ZIP
         shell: bash
         run: |
           set -Eeuo pipefail
-          test -s siled-vanhard-fusao.zip
-          unzip -t siled-vanhard-fusao.zip
-          mkdir -p "$GITHUB_WORKSPACE/input-zip"
-          unzip -q siled-vanhard-fusao.zip -d "$GITHUB_WORKSPACE/input-zip"
-          test -f "$GITHUB_WORKSPACE/input-zip/app/build.gradle.kts"
-          test -f "$GITHUB_WORKSPACE/input-zip/gradlew"
-          echo "Supplied archive is valid and contains an Android Gradle project."
+          curl --fail --location --retry 5 --retry-all-errors --connect-timeout 30 "$ZIP_URL" -o "$RUNNER_TEMP/siled-vanhard.zip"
+          test -s "$RUNNER_TEMP/siled-vanhard.zip"
+          unzip -t "$RUNNER_TEMP/siled-vanhard.zip"
+          mkdir -p "$GITHUB_WORKSPACE/source"
+          unzip -q "$RUNNER_TEMP/siled-vanhard.zip" -d "$GITHUB_WORKSPACE/source"
+          PROJECT="$GITHUB_WORKSPACE/source/project"
+          test -f "$PROJECT/gradlew"
+          test -f "$PROJECT/settings.gradle.kts"
+          test -f "$PROJECT/app/build.gradle.kts"
+          test -f "$PROJECT/gradle/wrapper/gradle-wrapper.jar"
+          test -f "$PROJECT/gradle/wrapper/gradle-wrapper.properties"
+          echo "PROJECT_DIR=$PROJECT" >> "$GITHUB_ENV"
+          echo "SOURCE_ZIP_SHA256=$(sha256sum "$RUNNER_TEMP/siled-vanhard.zip" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          echo "Source archive: Siled-Vanhard-1.0.0-siled-revisao-6.1.zip"
+          echo "Source root: $PROJECT"
+          du -sh "$PROJECT"
 
-      - name: 3 - Restore a coherent OpenPhoneUse source baseline
-        shell: bash
-        run: |
-          set -Eeuo pipefail
-          git clone --filter=blob:none https://github.com/joungminsung/OpenPhoneUse.git upstream
-          cd upstream
-          git checkout --detach bb9cf2f4e388c9a3808a2d84b67415e3cc1684ec
-          cd "$GITHUB_WORKSPACE"
-          mkdir -p app-src
-          cp -a upstream/. app-src/
-          test -f app-src/app/src/main/java/com/phoneuse/agent/ActionFact.kt
-          test -f app-src/app/src/main/java/com/phoneuse/phone/PhoneReply.kt
-          test -f app-src/gradlew
-          python3 - <<'PY'
-          from pathlib import Path
-          root = Path("app-src")
-          fixes = [
-              ("SkydiveSignaling.kt", ".parseToJsonElement(response.body.string())", ".parseToJsonElement(response.body?.string() ?: \"{}\")"),
-              ("ChatGptLogin.kt", "val text = response.body.string()", "val text = response.body?.string().orEmpty()"),
-          ]
-          for filename, old, new in fixes:
-              matches = list(root.rglob(filename))
-              if len(matches) != 1:
-                  raise SystemExit(f"Expected exactly one {filename}, found {len(matches)}")
-              path = matches[0]
-              source = path.read_text()
-              if old not in source:
-                  raise SystemExit(f"Expected expression not found in {path}: {old}")
-              path.write_text(source.replace(old, new))
-          PY
-          sed -i 's/compileSdk = 37/compileSdk = 36/' app-src/app/build.gradle.kts
-          sed -i 's/composeBom = "2026.09.00"/composeBom = "2026.03.00"/' app-src/gradle/libs.versions.toml
-          sed -i 's/okhttp = "5.5.1"/okhttp = "4.12.0"/' app-src/gradle/libs.versions.toml
-          grep -nE 'compileSdk|composeBom|okhttp =' app-src/app/build.gradle.kts app-src/gradle/libs.versions.toml
-          echo "Build source pinned to upstream commit bb9cf2f4e388c9a3808a2d84b67415e3cc1684ec; compile SDK set to installed API 36."
-          echo "The uploaded ZIP is retained and validated; its mixed-version app sources are not used as the compiler input."
-
-      - name: 4 - Set up Java 17
+      - name: 3 - Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
-          cache-dependency-path: app-src/gradle/libs.versions.toml
+          cache-dependency-path: source/project/gradle/libs.versions.toml
 
-      - name: 5 - Configure Android SDK
+      - name: 4 - Configure Android SDK from the project's compileSdk
         shell: bash
         run: |
           set -Eeuo pipefail
           SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager -print -quit)"
           test -n "$SDKMANAGER"
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          COMPILE_SDK="$(python3 - "$PROJECT_DIR/app/build.gradle.kts" <<'PY'
+          import re, sys
+          source = open(sys.argv[1], encoding="utf-8").read()
+          match = re.search(r'compileSdk(?:Version)?\s*(?:=\s*)?(?:\(?\s*)["\']?(\d+)', source)
+          print(match.group(1) if match else "36")
+          PY
+          )"
+          echo "Detected compileSdk: $COMPILE_SDK"
+          "$SDKMANAGER" --install "platform-tools" "platforms;android-$COMPILE_SDK" "build-tools;$COMPILE_SDK.0.0"
           "$ANDROID_HOME/platform-tools/adb" version
+          test -d "$ANDROID_HOME/platforms/android-$COMPILE_SDK"
+          test -x "$ANDROID_HOME/build-tools/$COMPILE_SDK.0.0/aapt"
 
-      - name: 6 - Validate Gradle wrapper
+      - name: 5 - Validate Gradle wrapper and project configuration
         shell: bash
         run: |
           set -Eeuo pipefail
-          cd "$GITHUB_WORKSPACE/app-src"
+          cd "$PROJECT_DIR"
           chmod +x ./gradlew
           ./gradlew --no-daemon --version
+          ./gradlew --no-daemon tasks --all >/dev/null
+          echo "Gradle wrapper and Android project configuration validated."
 
-      - name: 7 - Run unit tests and compile APK
+      - name: 6 - Run project unit tests and build the APK
         shell: bash
         run: |
           set -Eeuo pipefail
-          cd "$GITHUB_WORKSPACE/app-src"
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          cd "$PROJECT_DIR"
+          ./gradlew --no-daemon --stacktrace testDebugUnitTest assembleDebug
 
-      - name: 8 - Verify APK and package metadata
+      - name: 7 - Verify APK integrity, package ID and checksum
         shell: bash
         run: |
           set -Eeuo pipefail
-          APK="$(find "$GITHUB_WORKSPACE/app-src/app/build/outputs/apk/debug" -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          APK="$(find "$PROJECT_DIR/app/build/outputs/apk/debug" -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | head -n 8
+          unzip -t "$APK"
+          "$ANDROID_HOME/build-tools/$(grep -oE 'compileSdk(Version)?[[:space:]]*(=[[:space:]]*)?["'"']?[0-9]+' "$PROJECT_DIR/app/build.gradle.kts" | grep -oE '[0-9]+' | head -n1 || echo 36).0.0/aapt" dump badging "$APK" | head -n 12
           sha256sum "$APK"
           echo "Verified APK: $APK"
+          echo "Source ZIP SHA-256: $SOURCE_ZIP_SHA256"
 
-      - name: 9 - Upload APK artifact
+      - name: 8 - Upload the compiled APK
         uses: actions/upload-artifact@v4
         with:
-          name: SilentVanhard-debug-apk
-          path: app-src/app/build/outputs/apk/debug/*.apk
+          name: SilentVanhard-revisao-6.1-debug-apk
+          path: source/project/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
